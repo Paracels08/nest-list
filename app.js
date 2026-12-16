@@ -19,6 +19,7 @@ var ICON={
  home:sv(1.8,'<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>'),
  baby:sv(1.8,'<path d="M4 10h16a0 0 0 0 1 0 0 8 8 0 0 1-8 8 8 8 0 0 1-8-8z"/><path d="M12 10V3a7 7 0 0 1 7 7"/><circle cx="7.5" cy="20.5" r="1.5"/><circle cx="16.5" cy="20.5" r="1.5"/>'),
  bag:sv(1.8,'<rect x="3.5" y="7" width="17" height="13" rx="3"/><path d="M8.5 7V5.5a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2V7M9 7v13M15 7v13"/>'),
+ heart:sv(1.8,'<path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.6 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z"/>'),
  list:sv(1.8,'<path d="M10 6.5h10M10 12h10M10 17.5h10"/><circle cx="5" cy="6.5" r="1.4"/><circle cx="5" cy="12" r="1.4"/><circle cx="5" cy="17.5" r="1.4"/>')
 };
 
@@ -30,7 +31,7 @@ var sb=window.supabase&&CFG.url?window.supabase.createClient(CFG.url,CFG.anonKey
 var session=null,listId=null,role=null,channel=null,recovering=false;
 var ui={tab:'home',filter:'need',q:'',collapsed:{}};
 try{var u=JSON.parse(localStorage.getItem('nest-ui')||'null');if(u)ui=Object.assign(ui,u)}catch(e){}
-try{var h=(location.hash||'').slice(1);if(['home','baby','mom','todo'].indexOf(h)>=0)ui.tab=h}catch(e){}
+try{var h=(location.hash||'').slice(1);if(['home','baby','mom','bag','todo'].indexOf(h)>=0)ui.tab=h}catch(e){}
 if(ui.filter!=='got')ui.filter='need';
 function keepUi(){try{localStorage.setItem('nest-ui',JSON.stringify(ui))}catch(e){}}
 
@@ -50,6 +51,12 @@ function hasDrop(it){return (it.options||[]).some(function(o){var h=o.history||[
 function domain(u){try{return new URL(u).hostname.replace(/^www\./,'')}catch(e){return u}}
 function prefLabel(p){return p==='used'?'Second-hand':p==='new'?'New':'Either'}
 function allItems(area){var r=[];state.areas[area].sections.forEach(function(s){s.items.forEach(function(i){r.push(i)})});return r}
+// The Mom and Hospital bag tabs both show sections of the "mom" area: a section's bag flag decides which tab it is on.
+var VIEW_AREA={baby:'baby',mom:'mom',bag:'mom'};
+function viewSecs(v){return state.areas[VIEW_AREA[v]].sections.filter(function(s){return v==='baby'||(v==='bag')===!!s.bag})}
+function viewItems(v){var r=[];viewSecs(v).forEach(function(s){r=r.concat(s.items)});return r}
+// In the bag tab, "Hospital bag: Mom" reads better as "For mom".
+function secLabel(s,v){if(v!=='bag')return s.name;var m=s.name.replace(/^\s*hospital bag\s*[:\-–—]\s*/i,'');return !m||m===s.name?s.name:'For '+m.charAt(0).toLowerCase()+m.slice(1)}
 function findItem(id){var res=null;['baby','mom'].forEach(function(a){state.areas[a].sections.forEach(function(s){s.items.forEach(function(i){if(i.id===id)res={area:a,sec:s,item:i}})})});return res}
 function findSec(id){var res=null;['baby','mom'].forEach(function(a){state.areas[a].sections.forEach(function(s){if(s.id===id)res={area:a,sec:s}})});return res}
 function findList(id){return state.lists.filter(function(l){return l.id===id})[0]}
@@ -98,7 +105,7 @@ function listen(){
 
 /* ---------- render ---------- */
 var app=document.getElementById('app');
-var TITLES={home:['Nest List','Everything to sort before the baby arrives'],baby:['Baby','Things to get for the baby'],mom:['Mom','Hospital bag and your essentials'],todo:['To-dos','Paperwork, prep and deadlines']};
+var TITLES={home:['Nest List','Everything to sort before the baby arrives'],baby:['Baby','Things to get for the baby'],mom:['Mom','Your essentials for pregnancy and after'],bag:['Hospital bag','What to pack for you and the baby'],todo:['To-dos','Paperwork, prep and deadlines']};
 function render(){
   if(!state)return renderGate();
   var sy=window.scrollY,t=TITLES[ui.tab];
@@ -109,7 +116,7 @@ function render(){
   window.scrollTo(0,sy);
 }
 function tabs(){
-  var t=[['home','Overview',ICON.home],['baby','Baby',ICON.baby],['mom','Mom',ICON.bag],['todo','To-dos',ICON.list]];
+  var t=[['home','Overview',ICON.home],['baby','Baby',ICON.baby],['mom','Mom',ICON.heart],['bag','Bag',ICON.bag],['todo','To-dos',ICON.list]];
   return '<nav class="tabs" aria-label="Sections"><div class="in">'+t.map(function(x){return '<button data-act="tab" data-tab="'+x[0]+'"'+(ui.tab===x[0]?' aria-current="page"':'')+'>'+x[2]+x[1]+'</button>'}).join('')+'</div></nav>';
 }
 function page(){return ui.tab==='home'?overview():ui.tab==='todo'?todos():area(ui.tab)}
@@ -128,12 +135,11 @@ function countdown(){
 function stat(label,a,b,tab,tone){return '<button class="prog '+tone+'" data-act="tab" data-tab="'+tab+'"><span class="k">'+label+'</span><span class="bar"><i style="width:'+(pct(a,b)*100).toFixed(1)+'%"></i></span><span class="v">'+a+'/'+b+'</span></button>'}
 function overview(){
   var baby=allItems('baby'),mom=allItems('mom');
-  var bag=[];state.areas.mom.sections.forEach(function(s){if(s.bag)bag=bag.concat(s.items)});
-  var ess=[];state.areas.mom.sections.forEach(function(s){if(!s.bag)ess=ess.concat(s.items)});
+  var bag=viewItems('bag'),ess=viewItems('mom');
   var tasks=[];state.lists.forEach(function(l){l.tasks.forEach(function(t){tasks.push({t:t,l:l})})});
   var got=function(a){return a.filter(function(i){return i.got}).length};
   var s=countdown()+'<div class="group progs">'+
-    stat('Baby items',got(baby),baby.length,'baby','t-pink')+stat('Hospital bag',got(bag),bag.length,'mom','t-peach')+
+    stat('Baby items',got(baby),baby.length,'baby','t-pink')+stat('Hospital bag',got(bag),bag.length,'bag','t-peach')+
     stat('For mom',got(ess),ess.length,'mom','t-lilac')+stat('To-dos',tasks.filter(function(x){return x.t.done}).length,tasks.length,'todo','t-mint')+'</div>';
   var up=tasks.filter(function(x){return !x.t.done&&x.t.due}).sort(function(a,b){return a.t.due<b.t.due?-1:1}).slice(0,5);
   s+=H2('Coming up')+'<div class="group">'+(up.length?up.map(function(x){return taskRow(x.t,x.l.name)}).join(''):'<div class="empty">No deadlines yet. Give a to-do a date and it appears here.</div>')+'</div>';
@@ -153,7 +159,7 @@ function overview(){
   var must=all.filter(function(i){return i.must!==false&&!i.got});
   var left=must.filter(function(i){return drops.indexOf(i)<0});// already shown under Price drops
   s+=H2('Must-haves left',must.length)+'<div class="group">'+(left.length?left.slice(0,6).map(itemRow).join(''):'<div class="empty">'+(must.length?'The rest are under Price drops above.':'Every must-have is sorted.')+'</div>')+'</div>'+
-    (left.length>6?'<p class="note">Plus '+(left.length-6)+' more in Baby and Mom.</p>':'');
+    (left.length>6?'<p class="note">Plus '+(left.length-6)+' more in Baby, Mom and Hospital bag.</p>':'');
   s+='<button class="btn wide" data-act="copy-list">Copy shopping list</button>';
   return s;
 }
@@ -185,24 +191,26 @@ function matches(i){
   return ui.filter==='got'?!!i.got:!i.got;
 }
 function area(a){
-  var all=allItems(a),nb=all.filter(function(i){return i.got}).length;
+  var all=viewItems(a),nb=all.filter(function(i){return i.got}).length,w=words(a);
   var s='<div class="tools"><div class="seg big" role="group" aria-label="Show">'+
-    [['need','Not bought',all.length-nb],['got','Bought',nb]].map(function(f){return '<button data-act="filter" data-f="'+f[0]+'" aria-pressed="'+(ui.filter===f[0])+'">'+f[1]+' <span class="n">'+f[2]+'</span></button>'}).join('')+
+    [['need',w.need,all.length-nb],['got',w.got,nb]].map(function(f){return '<button data-act="filter" data-f="'+f[0]+'" aria-pressed="'+(ui.filter===f[0])+'">'+f[1]+' <span class="n">'+f[2]+'</span></button>'}).join('')+
     '</div><input class="search" id="q" type="search" placeholder="Search" value="'+esc(ui.q)+'" autocomplete="off" aria-label="Search items"></div><div id="secs">'+sections(a)+'</div>';
-  if(canWrite&&ui.filter==='need')s+=addRow('new-sec','data-area="'+a+'"','Add section').replace('class="add"','class="add solo"');
+  if(canWrite&&ui.filter==='need')s+=addRow('new-sec','data-view="'+a+'"','Add section').replace('class="add"','class="add solo"');
   return s;
 }
+// The bag tab talks about packing, not buying.
+function words(v){return v==='bag'?{need:'To pack',got:'Packed',allDone:'Everything here is packed.',none:'Nothing left to pack here.',empty:'Nothing packed yet. Tick an item when it is in the bag.'}:{need:'Not bought',got:'Bought',allDone:'Everything here is bought.',none:'Nothing left to buy here.',empty:'Nothing bought yet. Tick an item when you get it.'}}
 function sections(a){
-  var filtering=ui.filter==='got'||ui.q.trim();
-  return state.areas[a].sections.map(function(sec){
+  var filtering=ui.filter==='got'||ui.q.trim(),w=words(a);
+  return viewSecs(a).map(function(sec){
     var items=sec.items.filter(matches);
     if(filtering&&!items.length)return '';
     var col=!ui.q.trim()&&ui.collapsed[sec.id];// remembered on this phone
     var done=sec.items.filter(function(i){return i.got}).length;
-    return '<section class="'+(col?'collapsed':'')+'"><div class="sec-h"><button class="ttl" data-act="collapse" data-id="'+sec.id+'" aria-expanded="'+!col+'"><h3>'+esc(sec.name)+'</h3><span class="cnt">'+done+'/'+sec.items.length+'</span>'+ICON.chev+'</button>'+
+    return '<section class="'+(col?'collapsed':'')+'"><div class="sec-h"><button class="ttl" data-act="collapse" data-id="'+sec.id+'" aria-expanded="'+!col+'"><h3>'+esc(secLabel(sec,a))+'</h3><span class="cnt">'+done+'/'+sec.items.length+'</span>'+ICON.chev+'</button>'+
      (canWrite?'<button class="iconbtn" data-act="sec-menu" data-id="'+sec.id+'" aria-label="Edit section '+esc(sec.name)+'">'+ICON.dots+'</button>':'')+'</div>'+
-     (col?'':'<div class="group">'+(items.length?items.map(itemRow).join(''):'')+(!items.length&&canWrite&&sec.items.length&&ui.filter==='need'?'<div class="empty">Everything here is bought.</div>':'')+(canWrite&&ui.filter==='need'?addRow('new-item','data-sec="'+sec.id+'"','Add item'):(items.length?'':'<div class="empty">Nothing left to buy here.</div>'))+'</div>')+'</section>';
-  }).join('')||'<div class="group"><div class="empty">'+(ui.q.trim()?'No items match.':'Nothing bought yet. Tick an item when you get it.')+'</div></div>';
+     (col?'':'<div class="group">'+(items.length?items.map(itemRow).join(''):'')+(!items.length&&canWrite&&sec.items.length&&ui.filter==='need'?'<div class="empty">'+w.allDone+'</div>':'')+(canWrite&&ui.filter==='need'?addRow('new-item','data-sec="'+sec.id+'"','Add item'):(items.length?'':'<div class="empty">'+w.none+'</div>'))+'</div>')+'</section>';
+  }).join('')||'<div class="group"><div class="empty">'+(ui.q.trim()?'No items match.':w.empty)+'</div></div>';
 }
 function todos(){
   var s='';
@@ -256,7 +264,7 @@ function itemForm(f,secId){
   var isNew=!f,i=f?f.item:{id:uid('i'),name:'',qty:1,got:false,pref:'either',source:'',must:true,notes:'',paid:null,options:[]};
   var curSec=f?f.sec.id:secId;
   var opts=(i.options||[]).slice();while(opts.length<3)opts.push({id:uid('o'),label:'',url:'',history:[]});
-  var secOpts=['baby','mom'].map(function(a){return '<optgroup label="'+(a==='baby'?'Baby':'Mom')+'">'+state.areas[a].sections.map(function(s){return '<option value="'+s.id+'"'+(s.id===curSec?' selected':'')+'>'+esc(s.name)+'</option>'}).join('')+'</optgroup>'}).join('');
+  var secOpts=['baby','mom','bag'].map(function(a){return '<optgroup label="'+TITLES[a][0]+'">'+viewSecs(a).map(function(s){return '<option value="'+s.id+'"'+(s.id===curSec?' selected':'')+'>'+esc(s.name)+'</option>'}).join('')+'</optgroup>'}).join('');
   var b='<div class="fg"><input class="in" id="f-name" value="'+esc(i.name)+'" placeholder="Item name" aria-label="Item name" style="padding-left:16px;padding-right:16px"></div>'+
    '<div class="fg">'+sw('f-got',i.got,'Got it')+'<div class="fr" id="paidwrap"'+(i.got?'':' hidden')+'><label for="f-paid">Price paid</label><input class="in" id="f-paid" type="number" inputmode="decimal" step="0.01" min="0" value="'+(i.paid!=null?i.paid:'')+'" placeholder="0 if gifted"></div></div>'+
    '<div class="fg"><div class="fr"><label for="f-qty">Quantity</label><input class="in" id="f-qty" type="number" inputmode="numeric" min="1" value="'+(i.qty||1)+'"></div>'+
@@ -431,11 +439,11 @@ app.addEventListener('click',function(e){
     try{navigator.clipboard.writeText(txt).then(function(){toast('Shopping list copied')},fallback)}catch(x){fallback()}return}
   if(!canWrite)return;
   if(act==='settings'){settingsForm();return}
-  if(act==='toggle-item'){var fi=findItem(id);if(fi){fi.item.got=!fi.item.got;commit();if(fi.item.got)toast(ui.tab!=='home'&&ui.filter==='need'?'Moved to Bought':'Bought · tap the item to log the price')}return}
+  if(act==='toggle-item'){var fi=findItem(id);if(fi){fi.item.got=!fi.item.got;commit();if(fi.item.got)toast(ui.tab==='bag'?(ui.filter==='need'?'Moved to Packed':'Packed'):ui.tab!=='home'&&ui.filter==='need'?'Moved to Bought':'Bought · tap the item to log the price')}return}
   if(act==='toggle-task'){var tt=findTask(id);if(tt){tt.task.done=!tt.task.done;commit()}return}
   if(act==='new-item'){itemForm(null,b.getAttribute('data-sec'));return}
   if(act==='new-task'){taskForm(null,b.getAttribute('data-list'));return}
-  if(act==='new-sec'){var ar=b.getAttribute('data-area');nameForm('New section','',ar==='baby'?'e.g. Toys':'e.g. Recovery',function(v){state.areas[ar].sections.push({id:uid('s'),name:v,items:[]})});return}
+  if(act==='new-sec'){var vw=b.getAttribute('data-view'),ar=VIEW_AREA[vw];nameForm('New section','',vw==='baby'?'e.g. Toys':vw==='bag'?'e.g. Hospital bag: Partner':'e.g. Recovery',function(v){var ns={id:uid('s'),name:v,items:[]};if(vw==='bag')ns.bag=true;state.areas[ar].sections.push(ns)});return}
   if(act==='sec-menu'){var fs=findSec(id);if(!fs)return;var n=fs.sec.items.length;
     nameForm('Edit section',fs.sec.name,'',function(v,r){fs.sec.name=v;if(fs.area==='mom')fs.sec.bag=swVal(r,'n-bag')},
       function(){state.areas[fs.area].sections=state.areas[fs.area].sections.filter(function(s){return s!==fs.sec})},
